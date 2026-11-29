@@ -1,7 +1,12 @@
 # Interstate '76 VR: the plan
 
-Written 2026-11-29 by a `/pd` session (no game was run). The route below is **not decided yet**: it is VR Workshop's
-choice (the board's `[USER]` row).
+Written 2026-11-29 by a `/pd` session (no game was run).
+
+**Decided 2026-11-29 (VR Workshop): Route B**, a VR fork of I26: `Workshop-PC/I26-VR` (public, GPL-3.0; `upstream` =
+vahokif/I26). **Scope, the same day:** *"we won't reinvent the game itself, so no on-foot stuff, that will just be too
+much to do. i think getting the cockpit and steering wheel and all that to work will be a challenge enough."* So
+wish 4 (getting out of the car) is out, and wish 5 shrinks to whatever fits the car. The goal: I26 as it is, played
+seated in the cockpit, in the headset, hands on the wheel and the controls, at the headset's frame rate.
 
 ## What VR Workshop asked for (2026-11-29)
 
@@ -77,6 +82,10 @@ Each stage ends with something to try in the headset. Stage 1's first headset re
 not meant for a playthrough and can cause nausea and discomfort. That caution is removed with the full release.
 
 0. **Set up.** Fork I26 (public), install the toolchain, build it, play mission a01 flat from the GOG install.
+   Done 2026-11-29 except the flat play: fork made, .NET 8 SDK 8.0.428 and Godot 4.7.2 .NET installed, `I76.sln`
+   and the game's assemblies build with 0 errors, I26's format tests read this PC's GOG copy (1017 of 1036 pass).
+0b. **Frame-rate check before any VR code** (see "Can this PC do it" below): I26 flat at the headset's pixel count,
+   then a first stereo frame through the OpenXR Simulator, with `I76_FPS_LOG=1` and I26's frame profiler.
 1. **Seated in the cockpit, in the headset.** The XR camera at the cockpit eye; the head replaces the glance keys;
    both eyes; menus and the HUD on a floating panel; the jitter recorder wired in from the first build. Try it in
    the OpenXR Simulator first.
@@ -85,8 +94,31 @@ not meant for a playthrough and can cause nausea and discomfort. That caution is
    the Ghost Hand recorder wired in.
 4. **A pressable cockpit.** Buttons and switches for weapons, specials, radar, views and the horn; a buzz in the hand.
 5. **Graphics for VR.** Sharper panels and textures, and both eyes held at the headset's frame rate.
-6. **Getting out of the car.** Walking on the terrain, opening doors, getting back in; a gun in the hand.
-7. **New content.** Buildings (map editor), guns, enemies (in the car and on foot), new mechanics.
+6. ~~Getting out of the car~~: out of scope (VR Workshop, 2026-11-29).
+7. **Later, only what fits the car:** cockpit details, perhaps new cars or weapons on them. No on-foot content.
+
+## Can this PC do it at 72 fps, with everything I26 has? (2026-11-29, an estimate until measured)
+
+This PC: Intel Core i7-3770S (2012, 4 cores / 8 threads, 3.1 GHz), NVIDIA GTX 1660 SUPER 6 GB, 16 GB RAM; the
+headset reaches it through Meta's Link (SteamVR is the active OpenXR runtime). `[measured 2026-11-29]`
+
+- **Developing on it: yes.** I26 builds here in about a minute; Godot's editor and the tests run on far less.
+- **The game's content and features: yes, all of it.** VR changes the camera, the input and the panels, not the
+  campaign, the missions, the cars or the multiplayer.
+- **72 fps with I26's full modern look: probably not, as it stands.** At 72 Hz each frame has about 13.9 ms for both
+  eyes, and the headset wants roughly 2.5-3.5 times the pixels of a 1920x1080 screen. I26's own figures: 10-20 ms of
+  GPU time per frame at 1920x1080 with 4x MSAA, on an integrated GPU it does not name (`docs/modern-vegetation.md`),
+  so they cannot be turned into a number for the 1660 SUPER. Its newest commit turns volumetric clouds on by default,
+  among the costliest effects. `[inferred-static]`
+- **72 fps with VR settings: likely, still to be measured.** Godot draws both eyes in one pass (multiview), so the
+  draw calls are not doubled, only the pixels. The usual levers: render scale 0.7-0.8, 2x MSAA or FSR instead of 4x
+  MSAA, vegetation Low or Off, volumetric clouds and SSAO off, cheaper shadows. The "1997 mode" is far below all of
+  that. `[hypothesis]`
+- **The likelier limit is the processor.** The i7-3770S is around the bottom of what Meta asks for Link (an
+  i5-4590 class CPU), and I26's own profile shows 230-2400 draw calls a frame, from a C# game. Whether the CPU or the GPU runs out first
+  is exactly what stage 0b measures. `[hypothesis]`
+- **If it falls short:** 72 Hz is the floor for a Quest; fewer pixels, Low vegetation and the cheaper sky go first,
+  and a stronger graphics card helps the GPU side only.
 
 ## If Route A is chosen instead
 
