@@ -46,9 +46,16 @@ Which way the VR mod is built (patching this program, or a VR fork of the I26 re
   PreloadTexture, RefreshDisplay, Render, RenderNoClip, RenderRefresh, RestoreDevice, SetLumaTable, SetState,
   SetTexturePalette, UnlockDisplay, UpdateTexture (ZDX5DRAW lacks the three Lock/Refresh/Unlock ones).
   `[measured 2026-11-29]`
-- The exe also holds a built-in D3D (DX5) and a software path. Driver kinds: 0 = DirectDraw software, 1 = hardware,
-  2 = GDI window. Command-line flags reported by players: `-software`, `-d3d`, `-glide`, `-powervr`, `-rendition`.
-  `[measured 2026-11-29]` strings; kinds and flags `[reported]`
+- The exe also holds a built-in D3D (DX5) and a software path; the default renderer is "RASTER". Driver kinds:
+  0 = DirectDraw software, 1 = hardware, 2 = GDI window `[reported]`.
+- Command line (parser 0x49d1d0: `strtok` on " ,", a switch starts with `-` or `/`): `gdi`, `glide`, `redline`, `d3d`,
+  `powervr` (each picks its Z*.DLL into [0x5dd340] and sets [0x504be8] = 1), `hal`, `recordLoads`, `interval<N>`.
+  There is **no** `-software`, `-window` or resolution switch, though players report `-software` and `-rendition`.
+  `[inferred-static]` (disassembly, 2026-11-29); the nine names in one string table `[measured 2026-11-29]`
+- **An external renderer DLL bypasses the built-in D3D path:** with [0x504be8] = 1 the built-in BeginScene/EndScene
+  (0x42e850/0x42e970, slots 0x4c/0x50 of the old D3D device) are skipped, and even when they run they wrap only the
+  sort, cockpit and target part, not the world. The real draw and flip seam is the function table at 0x5dcec0
+  ([0x5dd2bc], [0x5dd2c0], flip [0x5dd2e0]) plus whichever Z*.DLL is loaded. `[inferred-static]`
 - `ZGLIDE.DLL` calls 39 functions of `glide2x.dll` (grSstWinOpen, grDrawTriangle, grBufferSwap, grLfbLock,
   grTexDownloadMipMap, grDepthBufferMode, grFogMode ...; no grDrawPolygon, no gu* helpers). The two games' ZGLIDE.DLL
   differ (I'76 md5 05c1dde4, Nitro f28fe42b). `[measured 2026-11-29]`
@@ -62,7 +69,7 @@ Which way the VR mod is built (patching this program, or a VR fork of the I26 re
 - Players report GOG's Glide path runs only at 640x480, and the menus use D3D/DirectDraw even under `-glide`.
   `[reported]`
 
-### Frame, projection, camera (public reverse engineering of 9a232dcc; being checked against our exe)
+### Frame, projection, camera (public reverse engineering of 9a232dcc, checked statically 2026-11-29)
 - Every primitive is projected on the CPU and sorted into 1 m depth buckets from -300 m (beyond bucket 4096, about
   3796 m, dropped), then flushed far to near over a sky drawn straight to the screen: painter's algorithm, on the
   hardware paths too. Culling is a sphere test against the camera's 4 side planes. So Glide and D3D only ever get
@@ -72,21 +79,36 @@ Which way the VR mod is built (patching this program, or a VR fork of the I26 re
   far to [100, 100000], zoom to [0.5, 8]. A far clip above 2500 m crashes the terrain tessellator (int16 vertex
   index); a wider FOV raises the terrain's vertex count. The far-physics radius is 600 x zoom x sqrt(1 + tan^2(fov/2)),
   so **a wider FOV also moves a physics switch distance**. `[reported]`
-- Cockpit view: eye = the vehicle's eye node, times an acceleration head-sway, times a head-look from the three
-  pilot_glance inputs (yaw, pitch, roll), eased at 4·dt. Whether those inputs are angles or rates is disputed between
-  two public sources. Five floats after the camera block are the camera handlers' outputs (15 writes a frame):
-  writing the view there broke terrain, so the eye transform is the seam, not the view. `[reported]`
-- Frame rate: physics, AI and several effects step once per frame (smoke lives 20 frames, ammo digits step once a
-  frame); the GOG exe simulates about 24 steps a second. i76-everywhere reached 120 fps with interpolation between
-  physics poses. VR needs the same split first. `[reported]`; VR need `[inferred-static]`
+- Cockpit view (0x406ab0): eye = the vehicle's eye node ([vehicle 0x467440 + 0x398] via 0x458cb0), times an
+  acceleration head-sway (0x437f90), times a head-look from the three pilot_glance inputs. **Settled statically:** the
+  inputs 0x536770 / 0x536778 / 0x536780 (yaw / pitch / roll) are **int32 absolute target angles in whole degrees**,
+  read with `fild`, times 0.0174533, eased x += 4·dt·(target - x) (snap when 4·dt > 0.95 for pitch and roll, a 0.005
+  dead band). Their writers: 0x44ed50 (padlock look, atan2, clamped yaw -130..160 and pitch ±16 degrees, rounded to
+  whole degrees) and 0x44f830 (eight look presets, jump table 0x44ff60: yaw -88/-45/0/0/93/45/160/160). So a head pose
+  fed through them would move in 1-degree steps unless the `fild` reads are patched. `[inferred-static]`
+- The floats 0x4c2964..0x4c2978 are target/current pairs in radians (pitch 64/68, yaw 6c/70, roll 74/78), written
+  each frame by three handlers (0x406ab0, 0x4071a0, 0x407680) and reset in 0x405970 and 0x44ed50 (pitch -13 degrees).
+  They are outputs: writing the view there broke terrain in public work, so the eye transform is the seam.
+  `[inferred-static]`; the terrain break `[reported]`
+- Frame rate: **one variable-dt tick per drawn frame**, no fixed step found. The frame clock is 0x49c920
+  (GetTickCount): dt in [0x4fe428], clamped 0.001..0.2 s, default 0.06, getter 0x49c8b0. timeGetTime is used only by
+  the profiler (0x498b59, 0x498b8b, 0x498d74). Whether physics substeps inside the tick is not known.
+  `[inferred-static]` Public notes say several effects count frames (smoke lives 20 frames, ammo digits step once a
+  frame) and that the GOG exe runs about 24 frames a second; i76-everywhere reached 120 fps with interpolation between
+  physics poses. `[reported]` VR at 72-90 Hz per eye needs drawing split from that tick first. `[inferred-static]`
 
 ### Cockpit and HUD
 - F1 in the cockpit flips between the **3D cockpit** (the dash is geometry; the HUD is painted into the cockpit
   model's face textures: weapons panel, damage diagram, compass, gear, radar) and the **2D dash overlay** (needles
   are drawn only there). `ADDON\fullres.lst` lists the panel bitmaps that have full-size sets (zbk_, zsy_, zcm_,
   zbks_, ztarg*, zspeedo3/6, ztach3/6, zrad, zradmask, zgear101). `[reported]`; file list `[measured 2026-11-29]`
-- In 3D-cockpit mode most of the HUD is already in the world. Still drawn on the screen: the cockpit mask, target
-  brackets, name tags, text, the binocular mask and the screen shake. `[hypothesis]`
+- The flag 0x654b88 is toggled with `xor` at 0x406931 / 0x407022: set draws 0x45adf0 (3D cockpit), clear draws
+  0x45be20 (2D); 0x654b8e shows the 2D overlay outside the cockpit too; the cockpit views set 0x4c2724 = 1. 'Ckpt3' and
+  'Ckpt2' are profiler labels (marker 0x498b80), not strings inside the draws. `[inferred-static]`
+- In 3D-cockpit mode most of the HUD is already in the world. Still drawn on the screen: the cockpit mask (0x4621e0,
+  only when [0x4fe534] == 1), the target brackets (0x45af10: the target projected, then 2D sprites 23..150 px, corner
+  marks and text), name tags, text and the binocular mask. `[inferred-static]` for the two functions; the list
+  `[hypothesis]`
 - The rear mirror is a software render into a 256x64 8-bit texture, every 2 frames. `[reported]`
 
 ### Input
@@ -101,21 +123,31 @@ Which way the VR mod is built (patching this program, or a VR fork of the I26 re
 
 ## 3. Where things are
 
-Public addresses for i76.exe 9a232dcc (i76-everywhere, Roanish/i76; Nitro addresses differ). All `[reported]` until
-checked against our exe in a disassembler (a static check is running, 2026-11-29):
+i76.exe md5 9a232dcc, image base 0x400000, WinMain 0x402b30. Checked statically on 2026-11-29 (pefile + capstone; the
+call at 0x403e69 and the camera constants were checked twice) against the public addresses of i76-everywhere and
+Roanish/i76. All `[inferred-static]`; nothing was run. Nitro's addresses differ. The scan finds only absolute
+addresses, not reads through a struct pointer.
 
-| What | Address |
-| --- | --- |
-| WinMain's call of renderer_DrawFrame | call at 0x403e69 → 0x401c90, camera struct 0x4c2730 |
-| hardware / software scene | 0x401fa0 / 0x401cc0, chosen by the word at 0x5dd2a8 == 1 |
-| built-in D3D BeginScene / EndScene | 0x42e850 / 0x42e970 |
-| camera_Init | 0x472404 |
-| camera controller block, in-cockpit flag | 0x4c2720, 0x4c2724 |
-| cockpit per-frame camera | 0x406ab0 (eye node via 0x458cb0, head-sway 0x437f90) |
-| pilot_glance yaw / pitch / roll | 0x536770 / 0x536778 / 0x536780 |
-| 3D / 2D cockpit flag; their draws | 0x654b88; 0x45adf0 ('Ckpt3') / 0x45be20 ('Ckpt2') |
-| cockpit mask, target brackets, screen shake | 0x4621e0, 0x45af10, 0x498730 |
-| binocular zoom factor | 0x5367a4 (/ 65536) |
+| What | Address | Public notes |
+| --- | --- | --- |
+| WinMain's call of renderer_DrawFrame | 0x403e64 `push 0x4c2730`, 0x403e69 `call 0x401c90`; REALTIME priority before, NORMAL after | confirmed |
+| scene drawn only when | game state [0x4c2164] == 5 | new |
+| hardware / software scene | 0x495060 tests [0x5dd2a8] == 1: 0x401fa0 / 0x401cc0 (who writes 0x5dd2a8: not found) | confirmed |
+| built-in D3D BeginScene / EndScene | 0x42e850 / 0x42e970, skipped when [0x504be8] == 1 | confirmed, narrower |
+| flip | 0x403ed3 `call [0x5dd2e0]`, table 0x5dcec0 | confirmed |
+| camera_Init | **0x472220**: fov clamp [0x4be5a8] 0.7854 .. [0x4be5ac] 2.3562, far [0x4be5b0] 100 .. [0x4be5b4] 100000, cam+0x2c = tan(fov/2) | public 0x472404 **differs** |
+| focal and zoom | **0x472400**: zoom clamp [0x4be5b8] 0.5 .. [0x4be5d0] 8; cam+8 = (W/2)·zoom/tan(fov/2), cam+0xc = -aspect·cam+8; 600.0 at [0x4be5d8]. The cockpit handler calls it **every frame with zoom 1.0**, so a custom FOV or zoom is overwritten unless patched here | differs (address) |
+| camera controller block, in-cockpit flag | 0x4c2720, 0x4c2724 | confirmed |
+| cockpit per-frame camera | 0x406ab0 (eye node 0x458cb0, head-sway 0x437f90) | confirmed |
+| pilot_glance yaw / pitch / roll | 0x536770 / 0x536778 / 0x536780 (int32 degrees, absolute) | confirmed; "angles, not rates" settled |
+| look writers | 0x44ed50 (padlock), 0x44f830 (presets, table 0x44ff60) | new |
+| 3D / 2D cockpit flag; their draws | 0x654b88; 0x45adf0 / 0x45be20 | confirmed |
+| cockpit mask, target brackets | 0x4621e0, 0x45af10 | confirmed |
+| screen shake | 0x498730: returns at once on hardware; in software it shifts the framebuffer (0x47aa50, `rand()&15` or a 20/19 bump from 0x498910) | confirmed, software only |
+| frame clock | 0x49c920 (GetTickCount), dt [0x4fe428], getter 0x49c8b0 | public "24 Hz step" **differs** |
+| command line | 0x49d1d0 | new |
+| Strlkup.dll imports | Create (thunk 0x40972c, one call 0x402b49), Destroy (0x409720, call 0x40480b), Find (0x409726, 197 calls), Format (0x4ba350; 0x46407b, 0x464ced, 0x46d085), data `StrLookup_Global_Object` (IAT 0x4bc2a8, 214 reads). The DLL exports the same 5, ordinals 1-5 | confirmed |
+| binocular zoom factor | 0x5367a4 (/ 65536) | not checked |
 
 ## 4. Settings and switches
 
@@ -130,8 +162,8 @@ checked against our exe in a disassembler (a static check is running, 2026-11-29
 | Effect | Switch | How sure |
 | --- | --- | --- |
 | motion blur, depth of field, film grain, chromatic fringing, lens flare/dirt | none: a 1997 software-projected renderer has none of these | `[inferred-static]` |
-| screen shake (hits, landings) | no option known; the shake function (0x498730) would have to be skipped | `[reported]` function; no switch |
-| damage / pickup flashes, palette fades | the shell's DDRAW_PaletteFade / WritePaletteGamma calls; no option known | `[measured 2026-11-29]` strings; effect in play unseen |
+| screen shake (hits, landings) | none needed on a hardware renderer: 0x498730 returns at once there and shakes only the software picture | `[inferred-static]` |
+| damage / pickup flashes, palette fades | the shell's DDRAW_PaletteFade / WritePaletteGamma calls; no flash or fade code found in the exe | `[measured 2026-11-29]` strings; effect in play unseen |
 | cockpit mask, binocular mask | drawn over the screen (0x4621e0); in VR they belong to the 3D cockpit or go | `[reported]` |
 | head-sway on acceleration | part of the cockpit eye (0x437f90); in VR the head is the player's own, so it goes | `[reported]` |
 
