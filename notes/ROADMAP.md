@@ -83,7 +83,11 @@ not meant for a playthrough and can cause nausea and discomfort. That caution is
 
 0. **Set up.** Fork I26 (public), install the toolchain, build it, play mission a01 flat from the GOG install.
    Done 2026-11-29 except the flat play: fork made, .NET 8 SDK 8.0.428 and Godot 4.7.2 .NET installed, `I76.sln`
-   and the game's assemblies build with 0 errors, I26's format tests read this PC's GOG copy (1017 of 1036 pass).
+   and the game's assemblies build with 0 errors, I26's format tests read this PC's GOG copy (1017 of 1036 pass),
+   its simulation tests 1386 of 1404. All 19 failures are one Windows refusal ("A required privilege is not held by
+   the client"): those tests build a temporary install out of symbolic links, which Windows allows only with
+   Developer Mode on or as administrator, and Developer Mode is off here. Not a fault in the code; turning Developer
+   Mode on (Settings > For developers) would let them run. I26's own CI passes on the same code. `[measured 2026-11-29]`
 0b. **Frame-rate check before any VR code** (see "Can this PC do it" below): I26 flat at the headset's pixel count,
    then a first stereo frame through the OpenXR Simulator, with `I76_FPS_LOG=1` and I26's frame profiler.
 1. **Seated in the cockpit, in the headset.** The XR camera at the cockpit eye; the head replaces the glance keys;
