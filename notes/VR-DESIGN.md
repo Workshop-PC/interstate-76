@@ -1,7 +1,10 @@
 # Interstate '76 VR: the design against I26's code
 
-Written 2026-12-01 by a `/pd` session; nothing was run. Read against `Workshop-PC/I26-VR` at merge `38742cf`
-(upstream vahokif/I26 `98f3162` of 2026-12-01, merged the same day; the fork builds with 0 errors). Line numbers
+Written 2026-12-01 by a `/pd` session; nothing was run. Read against upstream vahokif/I26 at `98f3162`
+(2026-12-01), merged into a local copy of `Workshop-PC/I26-VR`, where it built with 0 errors. That merge could not be
+pushed: this PC's privacy guard refuses a push carrying another person's e-mail address, and one upstream commit
+(`25cd278`) has its author's. The fork on GitHub is still at upstream `3938a59` (2026-11-29); bringing it up to date
+is VR Workshop's call (GitHub's own Sync fork button does it on GitHub's side). Line numbers
 are from that commit and will drift as upstream moves.
 
 Confidence tags: `[measured 2026-12-01]` = read in the code this session; `[inferred-static]` = follows from the code
