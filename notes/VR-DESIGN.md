@@ -267,7 +267,9 @@ stay in the cockpit), the wheel (f), and the jitter and hand recorders (c).
   fit this menu).
 - **A mission reload freed the XR origin under VrSession** (21 ObjectDisposedException after a Replay); fixed in cdd71d8 by
   `VrRig.Origin` returning null for a freed origin; proven: a Replay, the new cockpit recentred, 0 throws.
-- **Quitting hangs once the session runs**: a window close logs `vr: session stopping`, frames go unpaced (~450 fps) and the
-  process does not exit (twice; the simulator stayed FOCUSED). Open: `[hypothesis]` Godot waits for a session state the
-  simulator does not send.
+- **A close request followed by `vr: session stopping` and no exit** (twice; frames then unpaced, ~450 fps). Most likely the
+  request reached the OpenXR Simulator's preview window (a top-level window of the same process, which pushes STOPPING on
+  WM_CLOSE) rather than Godot's: the close sent to the window titled "I26 (DEBUG)" exited in 1 s. `[inferred, strong]`;
+  Godot 4.7.2 never calls xrRequestExitSession on quit, and the simulator MCP's "FOCUSED" is stale once frames stop. Also:
+  ExitWatchdog cannot end a stuck quit on Windows (starts only after the main loop ends; ends through libc.so.6).
 - Launch the real Godot exe; WinGet's `godot_console` link makes Godot look for GodotSharp beside the link and crash.
