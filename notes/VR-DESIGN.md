@@ -1,0 +1,213 @@
+# Interstate '76 VR: the design against I26's code
+
+Written 2026-12-01 by a `/pd` session; nothing was run. Read against `Workshop-PC/I26-VR` at merge `38742cf`
+(upstream vahokif/I26 `98f3162` of 2026-12-01, merged the same day; the fork builds with 0 errors). Line numbers
+are from that commit and will drift as upstream moves.
+
+Confidence tags: `[measured 2026-12-01]` = read in the code this session; `[inferred-static]` = follows from the code
+but not seen running; `[hypothesis]` = to be proved in the headset or the OpenXR Simulator.
+
+The goal (ROADMAP, decided 2026-11-29): I26 as it is, played seated in the cockpit in the headset, hands on the wheel
+and the controls, at the headset's frame rate. No on-foot mode.
+
+## 0. The five facts that shape everything
+
+1. **The simulation ticks at 20 Hz; the picture is drawn from interpolated poses.** `SimDriver._Process`
+   (`game/Scripts/Sim/SimDriver.cs:469`) runs `RunTick()` as many times as the clock owes, then
+   `c.Place(alpha, origin)` for every car. Player input is read **once a tick**, in `Sample()` (`:367`), at the start
+   of `RunTick()` (`:516`). So the head and the drawn wheel must follow the hands **every frame**, while the car only
+   hears about the wheel 20 times a second. That is how a real car feels (the wheel moves at once, the car answers
+   a moment later), and it is fine. `[measured 2026-12-01]`
+2. **The cockpit camera is a plain `Camera3D` child of the car** (`CarNode.AddCockpit`, `CarNode.cs:237-239`:
+   `Position = Eye`, the original's VLOC[0]). `Cockpit.Head()` (`Cockpit.cs:319-410`) writes its rotation every frame
+   from the eight-state glance machine, the look stick, the mouse and head sway. `Cockpit.Active` is
+   `CockpitCamera.Current` (`:41`): panels, wheel, arms, needles and the mirror only update while it is current.
+   `[measured 2026-12-01]`
+3. **The steering wheel is not a 3D object.** It is a 36-frame picture strip (`zswls{v}{nn}`) swapped into the
+   interior's texture (`Cockpit.Wheel`, `:649-660`); so are the arms (`zhr45`, `zhl45`). `[measured 2026-12-01]`
+4. **All 2D is `CanvasLayer`s** (24 of them in 18 files: Hud, MainMenu, LoadingScreen, Shell, MoviePlayer, NetHud,
+   ...). In VR none of them may be drawn flat on the eyes. `[measured 2026-12-01]`
+5. **Commands already have a code entry point.** `SimDriver.Cheat(CarCommands c)` (`:234`) pushes any command into
+   the next tick; held buttons go through `CarButtons` in `Sample()`. A VR button never needs to fake a key press.
+   `[measured 2026-12-01]`
+
+## 1. How VR is switched on
+
+- **Godot's own switch:** start the game with `--xr-mode on`. That starts OpenXR whatever `project.godot` says, so
+  flat play stays exactly as upstream has it. `[inferred-static]` (Godot 4 command-line flag)
+- `project.godot` gets one line: `xr/shaders/enabled=true` (multiview shader variants; needed for both eyes in one
+  pass). Small cost in shader compile time, none in flat play. `[hypothesis]` on the cost.
+- A new `game/Scripts/Vr/Vr.cs`: `public static bool On` = OpenXR found and initialised. Every hook below is
+  `if (Vr.On)`, so the fork stays mergeable with upstream and each change could be offered upstream behind an option
+  (charter rule 4).
+- On: `GetViewport().UseXr = true`; VSync off and `Engine.MaxFps = 0` (OpenXR paces the frames), so
+  `Input/FrameLimiter.cs` must not apply while `Vr.On`; resolution through the OpenXR render-target multiplier rather
+  than `Boot/RenderScale.cs`'s `Scaling3DScale` (which may still work in XR: `[hypothesis]`).
+
+**Launch line for the first test** (Godot 4.7.2 .NET is on PATH as `godot`):
+
+```
+godot --path game --xr-mode on -- --install "<GOG Interstate '76 folder>" --mission a01
+```
+
+## 2. The head: an XR camera in place of the cockpit camera
+
+**Which step runs last** (PROTOCOL §11): the frame is SimDriver places the car (step 1), Cockpit writes the camera's
+rotation (step 2), Godot renders (step 3). In XR the eye views are decided at step 3, from the XR origin's place
+times the head pose OpenXR predicts for that frame. So: the **origin** must be final by step 3 (it is: it rides on
+the car, placed at step 1), and Cockpit must **not** write the camera at step 2 (anything it writes is overwritten or
+fights the tracking, and a fight shows as jitter).
+
+The build:
+
+- In `CarNode.AddCockpit`, when `Vr.On`: put an `XROrigin3D` at `Eye` under the car, and make `CockpitCamera` an
+  `XRCamera3D` under it (an `XRCamera3D` *is* a `Camera3D`, so `CockpitCamera`'s type and every `Current` test keep
+  working, `Cockpit.Active` included). Two `XRController3D` nodes (left, right) under the same origin.
+- In `Cockpit.Head()` / `BinoHead()`, when `Vr.On`: **skip** the glance machine, the look stick, the mouse head,
+  `I76_HEAD*`, the target glance and **head sway**, and never write `cam.Basis` or `cam.Fov`. Instead read the
+  head's yaw and pitch from the `XRCamera3D` relative to the origin into `_yaw` / `_pitch`. That one step keeps the
+  rest of Cockpit right without other edits: `_wantArm` (the arm rises to the side window past ±58° / 53°, `:408`),
+  `LookingAway` (`:270`) and the reticle rule (`:307`) all read `_yaw`. `[inferred-static]`
+- **Seated recentre:** `XRServer.CenterOnHmd(XRServer.RotationMode.ResetFullRotation, true)` on a long press, and once
+  when the cockpit view starts, so the player's head lands on VLOC[0] facing forward.
+- **Scale:** I26 draws in game units; I'76 units look like metres (car sizes, the eye height), so `XROrigin3D`'s
+  `WorldScale` starts at 1. `[hypothesis]`: first look in the headset says whether the dash is at arm's length.
+- **The 1997 look** draws through its own software grade layer (`World/SoftwareLook.cs`, a `CanvasLayer`): leave
+  the 1997 look out of VR at first.
+
+## 3. Every other view goes on a screen
+
+Chase (F2), TV, preset, hood (F6), the script cameras (cut-scenes, death, mission end; `Boot/Main.cs:1777-1787`) and
+the binoculars move the eye without the player moving. In a headset that is the surest way to make someone sick.
+
+- **The theatre:** a `SubViewport` sharing the main world (no `OwnWorld3D`), its own `Camera3D` copying the current
+  flat camera's global transform and field of view each frame, shown on a large quad in front of the seated player.
+  This is exactly how I26 already draws the rear mirror (`Cockpit.cs:956-1040`: `_mirrorCam.GlobalTransform = ...`),
+  so it is a known-good pattern in this codebase. `[measured 2026-12-01]` for the pattern.
+- `Main.cs` switches cameras with `MakeCurrent()` in about 20 places (`:1718-3580`). Rather than edit each, one VR
+  node watches `GetViewport().GetCamera3D()`: if it is not the cockpit's `XRCamera3D`, the theatre shows that camera
+  and the `XRCamera3D` is made current again. One file, no edits in Main. `[inferred-static]`
+- The binoculars (8x zoom) go on the theatre too, as a scope picture, not as a head-tracked zoom.
+- 35 places read `GetViewport().GetCamera3D()` for distance, culling or sound (`ListenerTracker`, terrain, smoke,
+  vegetation). With the `XRCamera3D` current they get the head's place, which is what they want. The six that
+  **project to the screen** (`Hud`, `TargetIndicator`, `NetNames`, the reticle in `Cockpit.Reticle`, and the editor)
+  are wrong in stereo: they go off in VR at first, and the target marker comes back later as a 3D marker. `[measured
+  2026-12-01]` for the list.
+
+## 4. Menus and the HUD on a panel
+
+- **One hook, no edits in the 18 files:** a VR node subscribes to `SceneTree.NodeAdded` (the same trick `CarNode`
+  already uses for its render layers, `CarNode.cs:160-163`) and sets each new `CanvasLayer`'s `CustomViewport` to the
+  panel's `SubViewport`. The panel is a quad in front of the player (front-end and pause menus) or low under the
+  windscreen (the in-car HUD: radio handset, messages, objectives). `[inferred-static]`
+- **Pointing:** a ray from either controller; where it hits the quad becomes an `InputEventMouseMotion` /
+  `InputEventMouseButton` pushed into the `SubViewport` (`PushInput`) at that point; the trigger clicks. Keyboard and
+  pad events are passed on to the panel too while a menu is up.
+- `[hypothesis]`, and **the first thing stage 1 must test**: that Controls under a `CanvasLayer` with a custom
+  viewport take their GUI input from that viewport, while node callbacks like `SimDriver._UnhandledInput` keep
+  coming from the main one. If that split does not hold, the fallback is to move the menu layers into the panel's
+  `SubViewport` outright.
+- Off in VR at first: the 2D reticle and chase crosshair (the hood's 3D gunsight ring `Rtc1` already sits on the
+  bonnet, in stereo), the binocular mask (`Hud.cs:87-91`), `ExtInstruments` (the 3D dash has its own instruments).
+
+## 5. The wheel, the pedals and the gear stick
+
+**Which step runs last:** the wheel's angle is decided by the VR node in its `_Process`, and read by `Sample()` at
+the next tick inside `SimDriver._Process`. Give the VR node a lower `ProcessPriority` than `SimDriver`, so a tick
+reads this frame's angle, not last frame's.
+
+- **A real 3D wheel:** find the interior surface whose material is the wheel strip (`_wheelFrames.Member`, the
+  `zswls` member), take its face's centre, normal and radius, and put a 3D wheel there (a torus rim and spokes to
+  start, a model later). Make the strip's face invisible. `[inferred-static]`; the face is a textured polygon on the
+  dash model.
+- **Grabbing:** grip with a hand within about 8 cm of the rim; the hand holds the rim at that point. Each frame the
+  wheel's angle moves with the held hand(s) round the wheel's axis (the mean of both hands when both hold). Let go
+  and it springs back to centre.
+- **Into the simulation:** angle / lock = steer in −1..+1 (+ is left, the engine's sign), sent as the analog steer
+  `input.Steer = (short)(steer * 32767)` with `CarButtons.Analog`, in `Sample()` next to the pad's branch
+  (`SimDriver.cs:391-396`). Lock to lock starts at 360°, a setting.
+- **Pedals:** right trigger throttle, left trigger brake: `input.Throttle = (short)((rt - lt) * 32767)`. The port's
+  Auto Reverse (`:398-401`) then works as with a pad.
+- **The drawn wheel follows the hands, not `Car.Steer`**, every frame; `Cockpit.Wheel()` stays off in VR.
+- **Buttons while steering** (a suggestion; the mapping is VR Workshop's call): A fire, B weapon cycle, X target
+  nearest, Y special; the thumbstick click shifts. The rest on the dash (section 6).
+- **The arms** (side handguns): kept on the head rule as now (look out of the side window and the arm rises), using
+  the head yaw from section 2. The picture-strip arms stay hidden in VR; the player's own hands are drawn.
+
+## 6. A pressable cockpit (stage 4)
+
+Each touch area is a box in the car's frame placed over a panel or switch of the interior model; a fingertip
+entering it (with a buzz in that hand) calls `SimDriver.Cheat(CarCommands.X)` for one-shot commands (lights, radar
+range, radar camera, targets, gears, specials, horn as held) or sets a held `CarButtons` bit read in `Sample()`
+(hard-points, horn). Panel places come from the panel anchors `CockpitPanels` already stamps (`Panels.StampAt(...,
+"prnd")`, etc.), so they follow each car's own dash. `[inferred-static]`
+
+## 7. Where the jitter recorder and Ghost Hand go
+
+Both BeG0nE recorders exist as C/C++ headers and Lua only; I26 is C#. Each needs a **C# port writing the same file
+format** (`%LOCALAPPDATA%\BeG0nE\jitter\<game>_<stamp>.jl`, same line kinds), `game/Scripts/Vr/JitterLog.cs` and
+`GhostHand.cs`. The ports belong in the plugin's `begone/` too, for the next C# game.
+
+| Call | Where in I26 |
+| --- | --- |
+| `jl_init("I26-VR", "OpenXR")` | `Vr.cs`, when OpenXR initialises |
+| `jl_vr_on` / `jl_vr_off` | the OpenXR session's `session_focussed` / `session_stopping` signals |
+| `jl_pose_q` (head as read) | the VR node's `_Process`, from `XRServer.GetHmdTransform()` |
+| `jl_camera_q` (camera as placed) | a node with a **high** `ProcessPriority` (after SimDriver's `Place`): the `XRCamera3D`'s global transform |
+| `jl_present` | `RenderingServer.FramePostDraw` |
+| `jl_mark` | each `Place` with alpha jumping back (a tick boundary), the theatre switching on/off |
+| `gh.real` | each `XRController3D` pose and its tracked flag, per frame |
+| `gh.game` | the drawn hand: on the rim while held, else the controller |
+| `gh.part` | the wheel's angle |
+| `gh.value` | the steer sent to the sim this tick, and `Car.Steer` |
+| `gh.event("grab_wheel"/"release_wheel"/"press_<button>", start/done/fail)` | the grab and the touch areas |
+
+## 8. Screen effects to switch off in VR (I26, PROTOCOL §19)
+
+The 1998 exe's list is in the dossier; this is I26's. A helper read the code; the two key lines were re-checked
+(`Shell.cs:1448`, `MainSoftware.cs:38-43`).
+
+| Effect | Made at | Switch | Default | How sure |
+| --- | --- | --- | --- | --- |
+| Crash Blur (double image on a big cockpit hit) | `Ui/Wiggle.cs:19,58-67`; `src/I76.Sim/Views/ScreenWobble.cs` | Graphic Detail > Effects > Crash Blur; shell.cfg `[port] crash_blur=off`; env `I76_CRASH_BLUR=0` | **on** | `[measured 2026-12-01]` |
+| Head sway on acceleration | `Sim/Cockpit.cs:414-424`, used at `:404`, `:447` | none: code, skipped in VR (section 2) | always on | `[measured 2026-12-01]` |
+| Motion blur | `Sim/MotionBlur.cs` (returns when there are two views, `:175`) | Effects > Motion Blur; `[port] motion_blur=false`; `I76_MOTION_BLUR=0` | off | `[measured 2026-12-01]` |
+| Palette grade (1997 look's screen pass) | `World/SoftwareLook.cs:157-164` | Effects > Palette Grade; `[port] palette_grade=false`; `I76_PALETTE_GRADE=0` | off | `[reported]` by the helper |
+| Binocular mask | `Ui/Hud.cs:87-91` | none: off in VR (section 4) | in the B view only | `[reported]` |
+| `wiggleburger` cheat wobble | `Ui/Wiggle.cs:51` | typing it again | off | `[reported]` |
+| Network death card (dim + vignette) | `Net/NetHudModern.cs:478-489` | none: code | on at death, network only | `[reported]` |
+| Lamp glare (camera-facing quad, no depth test) | `Shaders/headlight_glare.gdshader`, `Sim/LampHalo.cs` | `[port] lamp_halo=0` | 65 | `[reported]`; may look wrong in stereo, judge in the headset |
+| Smoke layer (a CompositorEffect, not written for two views) | `Sim/SmokeLayer.cs:89-99` | env `I76_SMOKE_LAYER=0` | on | `[measured 2026-12-01]`; off in the first VR build, then made two-view |
+| SSAO | `Boot/RenderTweaks.cs:17` | `I76_SSAO=0` | on | `[reported]`; a cost, not a comfort issue |
+| Glow, depth of field, grain, chromatic aberration, lens dirt, camera shake, hit flashes, low-health tint | none in missions (glow only in the 3D garage) | n/a | n/a | `[reported]` |
+
+## 9. Unlock everything (PROTOCOL §28)
+
+From the code and `docs/dev-hooks.md` / `docs/hidden-content.md`; `[reported]` by the helper unless marked.
+
+- **Every mission:** turn the Developer panel on (`--dev`, env `I76_DEV=1`, or `[port] developer=true`); on the
+  main menu press Ctrl+F2 or Ctrl+`, then **All Scenes** (a bookmark per mission in its stock car; not flagged as
+  cheating). `[measured 2026-12-01]` for the docs line (`dev-hooks.md:280`).
+- **Any mission in any car:** `-- --mission M15 --drive <car>.vcf`.
+- **Any weapon on the car:** Developer panel > Loadout > Apply.
+- **Hidden weapons and cars** in melee: Play Options > Hidden Weapons & Cars, or `[port] hidden_content=true`.
+- **Unlimited ammo/armour:** Play Options cheats or Developer panel > Car. These set the cheater marker: a win gives
+  no salvage and no next scene.
+- Natty Dread (the fourth character) has no shortcut found.
+
+## 10. Order of work, and what each step needs
+
+| Step | Needs the game running? | Output |
+| --- | --- | --- |
+| 0b frame-rate check (board row, starred) | yes: `/lm` | which runs out first, the CPU or the GPU |
+| a. `Vr.cs`, `--xr-mode on`, `xr/shaders/enabled`, frame limiter off | no, but after 0b (ROADMAP: no VR code before the frame-rate check) | a build that starts OpenXR |
+| b. XR origin + camera in `CarNode`, `Head()` skip, recentre | no to write; yes to see | seated in the cockpit in the Simulator |
+| c. JitterLog.cs + GhostHand.cs (C# ports) | no, and not held by 0b (tools, not VR code): write, and test the file against `jitter_log_check.py` with a unit test | recorders from the first headset build |
+| d. Panel + `CanvasLayer` hook + pointer | write now; **test first** in the Simulator (section 4's hypothesis) | menus usable in VR |
+| e. Theatre for the other views | write now | no forced camera moves in the headset |
+| f. Wheel, triggers, buttons | write now | stage 3 |
+| g. Touch areas | write now | stage 4 |
+
+Files touched in upstream code, all behind `Vr.On`: `CarNode.AddCockpit`, `Cockpit.Head` / `BinoHead` / `Wheel`,
+`SimDriver.Sample`, `FrameLimiter`, `SmokeLayer._Ready`, `Hud` (reticle, mask). Everything else is new files in
+`game/Scripts/Vr/`.

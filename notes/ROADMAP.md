@@ -78,6 +78,9 @@ Route A stays worth it only if the point is the original 1998 program itself in 
 
 ## The stages (Route B)
 
+The design for stages 1-4 against I26's code, with file and line references, is in [VR-DESIGN.md](VR-DESIGN.md)
+(2026-12-01).
+
 Each stage ends with something to try in the headset. Stage 1's first headset release carries the caution that it is
 not meant for a playthrough and can cause nausea and discomfort. That caution is removed with the full release.
 
