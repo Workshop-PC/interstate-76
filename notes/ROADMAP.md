@@ -93,6 +93,9 @@ not meant for a playthrough and can cause nausea and discomfort. That caution is
    Mode on (Settings > For developers) would let them run. I26's own CI passes on the same code. `[measured 2026-11-29]`
 0b. **Frame-rate check before any VR code** (see "Can this PC do it" below): I26 flat at the headset's pixel count,
    then a first stereo frame through the OpenXR Simulator, with `I76_FPS_LOG=1` and I26's frame profiler.
+   **Flat half done 2026-12-01 (`/lm`): the GPU runs out first, the CPU has room to spare.** Three cuts (rear mirror
+   off, Draw Distance Original, plants off) take the GPU from 18.5 to 10.8 ms at 4.67 Mpx. Numbers in "Measured" below.
+   The stereo half (OpenXR Simulator) needs the first VR build, so it moves into stage 1.
 1. **Seated in the cockpit, in the headset.** The XR camera at the cockpit eye; the head replaces the glance keys;
    both eyes; menus and the HUD on a floating panel; the jitter recorder wired in from the first build. Try it in
    the OpenXR Simulator first.
@@ -104,7 +107,52 @@ not meant for a playthrough and can cause nausea and discomfort. That caution is
 6. ~~Getting out of the car~~: out of scope (VR Workshop, 2026-11-29).
 7. **Later, only what fits the car:** cockpit details, perhaps new cars or weapons on them. No on-foot content.
 
-## Can this PC do it at 72 fps, with everything I26 has? (2026-11-29, an estimate until measured)
+## Measured 2026-12-01: I26 flat on this PC, at headset-like pixel counts (`/lm`)
+
+I26-VR at `0fb782d` (upstream `3938a59`), rebuilt from source before the runs. Mission t01, the cockpit view, the car
+driving forward on its own (`--hold-throttle`), 2400 frames, the first 300 skipped, clean quit. Vulkan; VSync off in
+shell.cfg, no frame cap. "VR settings" = vegetation Low, flat clouds, SSAO off, 2x MSAA, crash blur off. Medians in ms
+from I26's FrameProfiler (`frame-profile-result`). "CPU" = cpu.nodes + cpu.render + cpu.setup. `[measured 2026-12-01]`
+
+| Run | Pixels | GPU (p95) | CPU | Draws | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| VR settings, 100 % (two runs) | 2.07 M | 11.7 (13.6) | 5.0 | 1227 | GPU-heavy; the frame sat at 16.7 ms (60 Hz, see below) |
+| VR settings, 150 % (two runs) | 4.67 M | 18.5-18.6 (26.5-27.9) | 5.0-5.9 | 1190-1222 | **GPU-bound** |
+| full look (volumetric clouds, 4x MSAA), 150 % | 4.67 M | 20.5 (33.3) | 5.5 | 1214 | GPU-bound |
+| VR settings + Draw Distance Original, 150 % | 4.67 M | 13.9 (15.3) | 4.2 | 661 | |
+| VR settings + plants off (`I76_VEG_PLANTS=0`), 150 % | 4.67 M | 17.2 (25.0) | 4.6 | 859 | |
+| VR settings + rear mirror off, 150 % | 4.67 M | 14.8 (17.6) | 5.1 | 805 | |
+| **VR settings + all three cuts**, 100 / 150 / 200 % | 2.07 / 4.67 / 8.29 M | 6.1 / 10.8 / 17.5 | 3.7-4.0 | 214 | GPU-bound at 200 % |
+| 1280x720 window, VR settings, 100 % | 0.92 M | 9.3 | 6.2 | 1784 | |
+
+What it says:
+- **The GPU runs out first, by a wide margin.** The CPU side is 4-6 ms a frame in every run, against 13.9 ms at
+  72 Hz; the i7-3770S is not the limit for I26 as it stands. `[measured 2026-12-01]`
+- **The three cheapest cuts are big**: the rear mirror is a whole second world view (3.1 ms of GPU at 150 %), Draw
+  Distance Original drops everything past 600 m (and the 3D horizon ring), plants off keeps the ground's grass.
+  Together: GPU 18.5 -> 10.8 ms, draws 1190 -> 214, 2.9 M -> 1.1 M primitives. `[measured 2026-12-01]`
+- **With all three cuts the GPU cost is a straight line**: about 2.25 ms + 1.84 ms per million pixels (three points,
+  within 0.05 ms). The base VR settings: about 6.3 ms + 2.6 ms per million pixels (two points). `[measured 2026-12-01]`
+- **Projected for a Quest 3** (default eye buffer 1680x1760 per eye = 5.9 Mpx for both eyes; the headset model is not
+  recorded for this PC, Quest 3 is inferred), render scale per axis: with the three cuts about 7.6 ms at 0.7,
+  9.2 ms at 0.8 and 13.1 ms at 1.0, before the extra geometry work Godot's multiview does for the second eye (guessed
+  at 1-2 ms) and Link's own cost. So **72 Hz looks reachable at render scale 0.8 with the three cuts, 90 Hz at about
+  0.7**; with the base VR settings alone 0.8 lands near 16 ms, too slow. `[inferred]` until the first stereo frame.
+  A helper's fuller projection, with the multiview share as a range
+  (`engine-research/2026-12-01-reader-vr-gpu-projection.md`): three cuts at 0.7 = 7.1-9.8 ms, at 0.8 = 8.6-11.6
+  ms, at 1.0 = 12.3-15.9 ms; base settings fail 72 Hz at every scale. Against 11.9-12.9 ms left at 72 Hz once Link
+  takes its 1-2 ms. `[inferred]`
+- **By eye**, the three cuts left the cockpit and the road ahead looking the same in the canyon of t01 (screenshot);
+  how the 600 m view reads in open country is for the headset. `[measured 2026-12-01]` for that one view.
+- **Not settled:** with VSync off the frame still sat on exactly 16.67 ms whenever both sides were well under it.
+  The game turns VSync off and sets no cap (read in FrameLimiter.cs), so it comes from outside: the NVIDIA driver,
+  Godot falling back to VSync, or the Windows compositor with the borderless window. `[inferred]` It does not change
+  the verdict (the profiler times both sides before the wait), but the first VR build must check it reaches 72/90 Hz.
+
+How the runs were made: `staging/interstate-76/fp_run.sh` (one profiled run on Windows; I26's own
+`tools/frame-profile.sh` is Linux-only) and `fp_verdict.py` (verdict and comparison table from the logs).
+
+## Can this PC do it at 72 fps, with everything I26 has? (2026-11-29, an estimate; measured above on 2026-12-01)
 
 This PC: Intel Core i7-3770S (2012, 4 cores / 8 threads, 3.1 GHz), NVIDIA GTX 1660 SUPER 6 GB, 16 GB RAM; the
 headset reaches it through Meta's Link (SteamVR is the active OpenXR runtime). `[measured 2026-11-29]`
