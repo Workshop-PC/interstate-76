@@ -252,3 +252,22 @@ prediction (step 3). Cockpit only reads at step 2, after step 0: nothing of ours
 **Not in yet** (the next `[PD]` rows): the menus and HUD on a panel (step d: the 2D layers still draw flat, expected in the
 first run), the theatre for chase, cut-scenes and binoculars (step e: run the first test with `I76_NO_SCRIPT_CAM=1` and
 stay in the cockpit), the wheel (f), and the jitter and hand recorders (c).
+
+## 12. The first OpenXR Simulator run (2026-12-01, `/lm`)
+
+`[measured 2026-12-01]` on I26-VR b3a2b0c and cdd71d8, simulator 1.0.34 at its default 1280x1400 per eye:
+- OpenXR starts; `vr: scale 0.8 by the OpenXR multiplier: eye buffer 1280x1400 -> 1024x1120` (the multiplier lever took);
+  the seated recentre puts the head on the eye (after (0,0,0) m, yaw 0). The runtime reports `refresh 0 Hz of []`.
+- Both eyes show the cockpit from the driver's seat; head 65 deg right: the right arm is up with the gun. 60 deg left: not
+  clear from the picture (the next run checks it).
+- Frame time 16.7 ms flat (60 fps) while the simulator asks for 90: the cap is outside the game (simulator pacing, inferred).
+- **No 2D layer is drawn in VR**: the pause menu shows in neither eye and the desktop window stops updating. Section 4
+  (step d) is required for any menu. The Esc menu hit-tests in its own `_Input` from the root viewport, so the controller ray
+  must reach the root viewport at the window's size (the reader's reading of EscapeMenu.cs; section 4's hypothesis does not
+  fit this menu).
+- **A mission reload freed the XR origin under VrSession** (21 ObjectDisposedException after a Replay); fixed in cdd71d8 by
+  `VrRig.Origin` returning null for a freed origin; proven: a Replay, the new cockpit recentred, 0 throws.
+- **Quitting hangs once the session runs**: a window close logs `vr: session stopping`, frames go unpaced (~450 fps) and the
+  process does not exit (twice; the simulator stayed FOCUSED). Open: `[hypothesis]` Godot waits for a session state the
+  simulator does not send.
+- Launch the real Godot exe; WinGet's `godot_console` link makes Godot look for GodotSharp beside the link and crash.
