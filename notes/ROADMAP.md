@@ -98,7 +98,8 @@ not meant for a playthrough and can cause nausea and discomfort. That caution is
    The stereo half (OpenXR Simulator) needs the first VR build, so it moves into stage 1.
 1. **Seated in the cockpit, in the headset.** The XR camera at the cockpit eye; the head replaces the glance keys;
    both eyes; menus and the HUD on a floating panel; the jitter recorder wired in from the first build. Try it in
-   the OpenXR Simulator first.
+   the OpenXR Simulator first. **Steps a and b written 2026-12-01 (`/pd`, built, not run)**: OpenXR on `--xr-mode on`,
+   the tracked head at the cockpit eye, the frame-rate cuts as VR defaults (VR-DESIGN section 11).
 2. **Comfort.** Screen effects off (screen shake, flashes); the world at the right scale; a seated recentre.
 3. **Hands and the wheel.** A 3D wheel either hand can grab; throttle and brake on the triggers; the gear stick;
    the Ghost Hand recorder wired in.
@@ -133,8 +134,8 @@ What it says:
   Together: GPU 18.5 -> 10.8 ms, draws 1190 -> 214, 2.9 M -> 1.1 M primitives. `[measured 2026-12-01]`
 - **With all three cuts the GPU cost is a straight line**: about 2.25 ms + 1.84 ms per million pixels (three points,
   within 0.05 ms). The base VR settings: about 6.3 ms + 2.6 ms per million pixels (two points). `[measured 2026-12-01]`
-- **Projected for a Quest 3** (default eye buffer 1680x1760 per eye = 5.9 Mpx for both eyes; the headset model is not
-  recorded for this PC, Quest 3 is inferred), render scale per axis: with the three cuts about 7.6 ms at 0.7,
+- **Projected for a Quest 3** (default eye buffer 1680x1760 per eye = 5.9 Mpx for both eyes; this PC has no headset, see
+  below, so Quest 3 stands for the headsets players will use), render scale per axis: with the three cuts about 7.6 ms at 0.7,
   9.2 ms at 0.8 and 13.1 ms at 1.0, before the extra geometry work Godot's multiview does for the second eye (guessed
   at 1-2 ms) and Link's own cost. So **72 Hz looks reachable at render scale 0.8 with the three cuts, 90 Hz at about
   0.7**; with the base VR settings alone 0.8 lands near 16 ms, too slow. `[inferred]` until the first stereo frame.
@@ -154,8 +155,16 @@ How the runs were made: `staging/interstate-76/fp_run.sh` (one profiled run on W
 
 ## Can this PC do it at 72 fps, with everything I26 has? (2026-11-29, an estimate; measured above on 2026-12-01)
 
-This PC: Intel Core i7-3770S (2012, 4 cores / 8 threads, 3.1 GHz), NVIDIA GTX 1660 SUPER 6 GB, 16 GB RAM; the
-headset reaches it through Meta's Link (SteamVR is the active OpenXR runtime). `[measured 2026-11-29]`
+This PC: Intel Core i7-3770S (2012, 4 cores / 8 threads, 3.1 GHz), NVIDIA GTX 1660 SUPER 6 GB, 16 GB RAM.
+`[measured 2026-11-29]` **No headset** (VR Workshop, 2026-12-01: *"there is no headset, only openxr simulator"*,
+`[reported]`): every VR step here runs in the OpenXR Simulator (webhead2oo9's fork v1.5.1, with VR Bench), picked per run
+with `XR_RUNTIME_JSON` because SteamVR, with only its null driver, is the PC's registered OpenXR runtime. The simulator's
+saved settings: Quest 3 profile, **1280x1400 per eye** (its Performance default, 3.6 Mpx for both eyes), not the Quest 3's
+own 1680x1760; `render_width` / `render_height` in `%LOCALAPPDATA%\OpenXR-Simulator\settings.json` set it, with the game
+closed. `[measured 2026-12-01]` (read from the file). **The target stays 72 Hz at a Quest 3's eye buffer**: the mod is for
+players' headsets, and the simulator set to 1680x1760 reproduces that pixel count; its timings stand in for a headset's
+until one is used, Link's own 1-2 ms not included. `[VR USER]` steps (a person in a headset) cannot be done on this PC;
+`[VR CLAUDE]` steps run in the simulator.
 
 - **Developing on it: yes.** I26 builds here in about a minute; Godot's editor and the tests run on far less.
 - **The game's content and features: yes, all of it.** VR changes the camera, the input and the panels, not the

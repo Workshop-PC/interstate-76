@@ -203,8 +203,8 @@ From the code and `docs/dev-hooks.md` / `docs/hidden-content.md`; `[reported]` b
 | Step | Needs the game running? | Output |
 | --- | --- | --- |
 | 0b frame-rate check (board row, starred) | yes: `/lm` | which runs out first, the CPU or the GPU |
-| a. `Vr.cs`, `--xr-mode on`, `xr/shaders/enabled`, frame limiter off | no, but after 0b (ROADMAP: no VR code before the frame-rate check) | a build that starts OpenXR |
-| b. XR origin + camera in `CarNode`, `Head()` skip, recentre | no to write; yes to see | seated in the cockpit in the Simulator |
+| a. `Vr.cs`, `--xr-mode on`, `xr/shaders/enabled`, frame limiter off | no, but after 0b (ROADMAP: no VR code before the frame-rate check) | a build that starts OpenXR. **Written 2026-12-01** (section 11) |
+| b. XR origin + camera in `CarNode`, `Head()` skip, recentre | no to write; yes to see | seated in the cockpit in the Simulator. **Written 2026-12-01**; seeing it is the next `/lm` |
 | c. JitterLog.cs + GhostHand.cs (C# ports) | no, and not held by 0b (tools, not VR code): write, and test the file against `jitter_log_check.py` with a unit test | recorders from the first headset build |
 | d. Panel + `CanvasLayer` hook + pointer | write now; **test first** in the Simulator (section 4's hypothesis) | menus usable in VR |
 | e. Theatre for the other views | write now | no forced camera moves in the headset |
@@ -214,3 +214,41 @@ From the code and `docs/dev-hooks.md` / `docs/hidden-content.md`; `[reported]` b
 Files touched in upstream code, all behind `Vr.On`: `CarNode.AddCockpit`, `Cockpit.Head` / `BinoHead` / `Wheel`,
 `SimDriver.Sample`, `FrameLimiter`, `SmokeLayer._Ready`, `Hud` (reticle, mask). Everything else is new files in
 `game/Scripts/Vr/`.
+
+## 11. Steps a and b as built (2026-12-01, `/pd`, nothing run)
+
+`Workshop-PC/I26-VR` commit `b3a2b0c`, on the fork's master (upstream `3938a59`). `dotnet build`: 0 errors, no warnings
+from the new or changed files. `[measured 2026-12-01]` for the build; everything about how it runs is `[hypothesis]`
+until the first OpenXR Simulator run. User-facing notes in the fork: `docs/vr.md`, `docs/dev-hooks.md` "VR".
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| switch | `Vr/Vr.cs`, called first in `Main._Ready` | `Vr.On` when OpenXR is initialised (Godot starts it on `--xr-mode on`); main viewport `UseXR`, VSync off, `Engine.MaxFps = 0` |
+| VR defaults | `Vr.cs` | `I76_DRAW_DISTANCE=0`, `I76_VEG_PLANTS=0`, `I76_CRASH_BLUR=0`, `I76_SMOKE_LAYER=0` unless the player set them (both .NET's and Godot's environment); rear mirror held to `I76_VR_MIRROR` (default 0, off) |
+| render scale | `Vr/VrScale.cs`, `RenderScale.Set` | `I76_VR_SCALE` (0.8) through `OpenXRInterface.RenderTargetSizeMultiplier`; the size is read before and after, and when it did not move the viewport's `Scaling3DScale` carries the scale instead; the log says which |
+| eye | `Vr/VrRig.cs`, `CarNode.AddCockpit` | `XROrigin3D` at `Eye` under the player's car, `XRCamera3D` as `CockpitCamera`, two `XRController3D` (grip pose) with a small block each |
+| recentre | `Vr/VrSession.cs` (under the root) | `CenterOnHmd(ResetButKeepTilt, keepHeight: false)` 1.5 s after focus (5 s if focus never comes), on the runtime's `pose_recentered`, and on a 1 s hold of `menu_button`; logs the head's offset from the eye before and after |
+| head | `Cockpit.Head` -> `VrHead` | glance machine, stick, mouse, capture hooks, target glance and sway skipped; camera never written; `_yaw/_pitch/_roll` read back from the camera |
+
+**Where it differs from sections 1-2**, each found in the code this session:
+- **Recentre keeps the tilt** (`ResetButKeepTilt`, not `ResetFullRotation`): a full reset makes wherever the player looks at
+  that moment the new level, so a recentre while glancing down would tilt the world.
+- **The arms and "looking away" are set from the head directly.** Section 2 said `_wantArm` reads `_yaw`; it also needs
+  glance state 4 (or a mouse offset), which a tracked head never sets. `VrHead` sets `_wantArm` from the yaw alone
+  (past 58 deg right, 53 deg left, the original's numbers) and `LookingAway` past 45 deg yaw (the original's nearest
+  glance pose) or 30 deg pitch: `[hypothesis]`, to tune in the headset, since looking away turns the gun off.
+- **The read-back is exact.** `VrHead` inverts `Head()`'s `Basis.FromEuler(-pitch, -yaw, roll)`; checked against Godot's
+  own `Basis` on 20005 poses: worst error 3.6e-7 rad, and a right turn reads as a right turn. `[measured 2026-12-01]`
+- **Binoculars** in VR swap the gunsight ring but no longer write the camera (`SetBinoculars`, `BinoHead` not reached);
+  the zoomed picture waits for the theatre (step e).
+- **The render-scale lever** is set where it is decided and proves itself (PROTOCOL section 11): it runs in `Main._Ready`
+  (step 1); the eye buffers are made when the session gets ready (step 2, later), so it is upstream of the choice, and
+  the before/after size is logged.
+
+**Which step runs last, for the head:** the XR server reads the head pose at the start of the frame (step 0), SimDriver
+places the car and with it the origin (step 1), `Cockpit` reads the head (step 2), the render thread draws with a newer
+prediction (step 3). Cockpit only reads at step 2, after step 0: nothing of ours writes the camera.
+
+**Not in yet** (the next `[PD]` rows): the menus and HUD on a panel (step d: the 2D layers still draw flat, expected in the
+first run), the theatre for chase, cut-scenes and binoculars (step e: run the first test with `I76_NO_SCRIPT_CAM=1` and
+stay in the cockpit), the wheel (f), and the jitter and hand recorders (c).
