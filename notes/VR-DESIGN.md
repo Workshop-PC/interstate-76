@@ -147,6 +147,8 @@ range, radar camera, targets, gears, specials, horn as held) or sets a held `Car
 
 ## 7. Where the jitter recorder and Ghost Hand go
 
+**Built 2026-12-01 (`/pd`), with changes to the table below: see section 13.**
+
 Both BeG0nE recorders exist as C/C++ headers and Lua only; I26 is C#. Each needs a **C# port writing the same file
 format** (`%LOCALAPPDATA%\BeG0nE\jitter\<game>_<stamp>.jl`, same line kinds), `game/Scripts/Vr/JitterLog.cs` and
 `GhostHand.cs`. The ports belong in the plugin's `begone/` too, for the next C# game.
@@ -205,7 +207,7 @@ From the code and `docs/dev-hooks.md` / `docs/hidden-content.md`; `[reported]` b
 | 0b frame-rate check (board row, starred) | yes: `/lm` | which runs out first, the CPU or the GPU |
 | a. `Vr.cs`, `--xr-mode on`, `xr/shaders/enabled`, frame limiter off | no, but after 0b (ROADMAP: no VR code before the frame-rate check) | a build that starts OpenXR. **Written 2026-12-01** (section 11) |
 | b. XR origin + camera in `CarNode`, `Head()` skip, recentre | no to write; yes to see | seated in the cockpit in the Simulator. **Written 2026-12-01**; seeing it is the next `/lm` |
-| c. JitterLog.cs + GhostHand.cs (C# ports) | no, and not held by 0b (tools, not VR code): write, and test the file against `jitter_log_check.py` with a unit test | recorders from the first headset build |
+| c. JitterLog.cs + GhostHand.cs (C# ports) | no, and not held by 0b (tools, not VR code): write, and test the file against `jitter_log_check.py` with a unit test | recorders from the first headset build. **Written and tested 2026-12-01**; the jitter recorder wired (section 13) |
 | d. Panel + `CanvasLayer` hook + pointer | write now; **test first** in the Simulator (section 4's hypothesis) | menus usable in VR |
 | e. Theatre for the other views | write now | no forced camera moves in the headset |
 | f. Wheel, triggers, buttons | write now | stage 3 |
@@ -273,3 +275,50 @@ stay in the cockpit), the wheel (f), and the jitter and hand recorders (c).
   Godot 4.7.2 never calls xrRequestExitSession on quit, and the simulator MCP's "FOCUSED" is stale once frames stop. Also:
   ExitWatchdog cannot end a stuck quit on Windows (starts only after the main loop ends; ends through libc.so.6).
 - Launch the real Godot exe; WinGet's `godot_console` link makes Godot look for GodotSharp beside the link and crash.
+
+## 13. The BeG0nE recorders as built (2026-12-01, `/pd`, nothing run)
+
+I26-VR fe28fa0. `game/Scripts/Vr/JitterLog.cs` and `GhostHand.cs` are line-for-line ports of the plugin's `jitterlog.h` and
+`ghosthand.h` (version 1): same folder (`%LOCALAPPDATA%\BeG0nE\jitter`, `...\ghost-hand`), same file names, same lines, so
+Lanes' rider files them and the checkers read them. Pure .NET: no Godot type, so the tests run them without the engine.
+
+- `[compile-verified]` 0 errors; Game.Tests 471 passed, 0 failed (51 skipped, all the existing install-only tests).
+- `[verified-numerically]` `tests/I76.Game.Tests/BeG0nERecorderTests.cs`: the exact lines against the C headers' formats, and the
+  checkers' own made-up sessions (their `_synth`) written through the C# ports and judged by `jitter_log_check.py` and
+  `ghost_hand_check.py` themselves: smooth, stepped, lowrate, stale, lag, still; clean, lag, lost, each judged as the
+  checker's selftest expects. Those two facts skip where the checkers are not found (BEGONE_DIR, else the newest Lanes in
+  the home folder's plugin cache).
+- Small differences from the C headers, none of which changes a line they would write: names with spaces get `_`; a mark too
+  long for the header's 200-byte line is cut, not dropped; `'l'` is the left hand in the jitter log too; and the clock does not
+  overflow. **The C headers' clock does** (`QuadPart * 1000000 / freq`): on this PC's 10 MHz counter it passes the 64-bit
+  limit after 10.68 days of uptime (`[verified-numerically 2026-12-01]`, Stopwatch.Frequency = 10 000 000), and every time in
+  the log is garbage from then on. Fast Startup keeps the counter running across a shutdown, so that uptime is reachable. For
+  the plugin (board row).
+
+**Wired (`VrRecorders.cs`, `[compile-verified]`, `[hypothesis]` until a simulator run writes a file):**
+
+| Line | Where |
+| --- | --- |
+| `jl_init("I26-VR", runtime)` | `Vr.Start`, once OpenXR is up. The runtime name comes from the runtime's manifest (`XR_RUNTIME_JSON`, else Windows' active runtime): Godot does not expose the runtime's name. The simulator logs as `OpenXRSimulator` (filed as a simulator run) |
+| `jl_vr_on` | the session's `session_begun` **and** `session_focussed` (a second call does nothing; VrSession already allows for a runtime that never reports focus) |
+| `jl_vr_off` | `session_stopping`, and the process ending (a forced end loses at most the last second) |
+| `P` | the `head` tracker's adjusted pose (reference frame and world scale applied: the transform Godot places XR nodes with) at `SceneTree.ProcessFrame`, before any node's `_Process` |
+| `C` | the XR camera's transform **inside the origin**, from a node with the highest ProcessPriority (after CarNode.Place) |
+| `L` / `R` | each XRController3D's transform inside the origin and `GetHasTrackingData()` |
+| `F` | `RenderingServer.FramePostDraw` |
+| marks | session begun / focused / visible / stopping, the runtime's recentre, our recentre (VrSession), and a space check |
+
+Changed from section 7: **C is the camera in the origin, not its global transform.** The checker compares the camera's yaw
+with the pose's (its lag and held tests), so both must be in one space; in world space the car's own turning would read as
+camera movement the head never made. Car-placement stepping (the sim's 20 Hz ticks) is therefore not in this log; a mark
+per tick, as section 7 had it, would fill the checker's 40-mark list in two seconds, so it is left out until that question
+is asked with its own tool. The **space check** proves the premise during the run: with the head still, a camera more
+than 1 deg off the pose writes a mark (`space check: ... different spaces, or the camera is not the tracker's`).
+
+Ghost Hand is ported and tested but **not wired**: the game draws no hand of its own until the wheel grab (step f), so there
+is nothing to compare the controllers with; it gets wired there (`gh.part` the rim, `gh.value` the steer, `grab_wheel` events).
+
+**Next simulator run, what to look for:** a line `vr: jitter log <path>` in the game's log; a `.jl` file whose first line
+says `runtime=OpenXRSimulator`; after the run `begone.py new` lists it. No file = the session signals never fired (look for
+`vr: session begun` in the log). A `space check` mark = P and C are not in one space: the jitter verdict is not to be trusted
+until fixed.
