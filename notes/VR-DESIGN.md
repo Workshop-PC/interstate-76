@@ -271,7 +271,8 @@ stay in the cockpit), the wheel (f), and the jitter and hand recorders (c).
   `VrRig.Origin` returning null for a freed origin; proven: a Replay, the new cockpit recentred, 0 throws.
 - **A close request followed by `vr: session stopping` and no exit** (twice; frames then unpaced, ~450 fps). Most likely the
   request reached the OpenXR Simulator's preview window (a top-level window of the same process, which pushes STOPPING on
-  WM_CLOSE) rather than Godot's: the close sent to the window titled "I26 (DEBUG)" exited in 1 s. `[inferred, strong]`;
+  WM_CLOSE) rather than Godot's: the close sent to the window titled "I26 (DEBUG)" exited in 1 s. `[inferred-static]`
+  (strong; settled in section 14: a close by the game window's title alone quit cleanly);
   Godot 4.7.2 never calls xrRequestExitSession on quit, and the simulator MCP's "FOCUSED" is stale once frames stop. Also:
   ExitWatchdog cannot end a stuck quit on Windows (starts only after the main loop ends; ends through libc.so.6).
 - Launch the real Godot exe; WinGet's `godot_console` link makes Godot look for GodotSharp beside the link and crash.
@@ -322,3 +323,30 @@ is nothing to compare the controllers with; it gets wired there (`gh.part` the r
 says `runtime=OpenXRSimulator`; after the run `begone.py new` lists it. No file = the session signals never fired (look for
 `vr: session begun` in the log). A `space check` mark = P and C are not in one space: the jitter verdict is not to be trusted
 until fixed.
+
+## 14. The second OpenXR Simulator run (2026-12-02, `/lm`, no headset)
+Simulator, Quest 3 profile, eye buffer still 1280x1400 (it is fixed at session start, so 1680x1760 is not tested yet).
+- **Quit settled.** WM_CLOSE sent only to the window titled "I26 (DEBUG)" logged `quit: window close request` (new line
+  at Boot/ExitWatchdog.cs:104) and the process exited with code 0, with no `vr: session stopping` and no hang.
+  `[measured 2026-12-02]` n=1. The first run's hang came from closing the simulator's own preview window.
+- **Robustness patch (reader, not applied):** `staging/interstate-76/quitfix/quitfix-on-live-tree.patch`. It arms the
+  watchdog at the quit request, ends through EngineThreads.End (TerminateProcess on Windows; the old `_exit` came from
+  libc.so.6 and cannot run there), quits when the runtime says EXITING or LOSS_PENDING, and holds frames at 30 a second
+  after a STOPPING with no quit, so it no longer runs unpaced at ~450 fps. `[compile-verified 2026-12-02]`. Detail and
+  the log lines to look for are in `engine-research/2026-12-02-reader-quit-path.md`.
+- **Left arm:** with the head turned 53 degrees left, the left arm on the door is visible, hand up, in both eyes.
+  `[measured 2026-12-02]` from the simulator's eye pictures. The seated recentre makes the current head yaw "forward",
+  so a turn is set relative to it (yaw 106 gave 53 degrees left).
+- **Frame rate:** about 57 to 60 a second (16.7 ms; simulator title 59.9 fps). `[measured 2026-12-02]` simulator only;
+  this says nothing about a headset.
+- **BeG0nE Camera Jitter:** JITTER on 4 of 34 turning seconds, recording quality good, about 49 pictures, pose reads and
+  camera writes a second. Lead: the camera held still for a frame although written and the pose was fresh. Simulator
+  run, so not judged as a headset result; I26's sim ticks at 20 Hz and the XR origin rides on the car, so the reader is
+  tracing that path. `[measured 2026-12-02]` (the report's figures). Its recording note "broke at 56 s: game closed" does
+  not match the ~120 s run (a tool question, not the game's).
+- **Object picking is off in stereo:** Godot switches viewport object picking off while rendering for XR (Gold Digger
+  found the warning in the log). Pressable cockpit buttons (section 6) cannot rely on mouse-style picking; use a ray
+  from the hand or head instead. `[measured 2026-12-02]` from the log line.
+- **Boot splash error** (`No loader found for resource: res://Assets/boot_splash.png`) is a fresh-clone step, not a
+  bug: run `godot --headless --path game --import` once after cloning (upstream DEVELOPMENT.md); the error is gone
+  after it. `[measured 2026-12-02]`. The `.import` file stays git-ignored, as upstream has it.

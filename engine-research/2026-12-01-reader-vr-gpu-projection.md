@@ -2,16 +2,16 @@
 
 Inputs: the flat runs in `~/i26-runs/` (read only), summarised with
 `staging/interstate-76/fp_verdict.py` and a least-squares fit of the FrameProfiler's per-pass medians
-(`frame-profile-result:` lines, FrameProfiler.cs:176). Tags: `[measured]` = read from those logs; `[inferred]` = derived
+(`frame-profile-result:` lines, FrameProfiler.cs:176). Tags: `[measured]` = read from those logs; `[inferred-static]` = derived
 or assumed. Hardware: i7-3770S, GTX 1660 SUPER, Windows 10, Vulkan, mission t01 in the cockpit, `--hold-throttle`.
 
 ## Headline
 
 - **Base VR settings** (vegetation Low, flat clouds, SSAO off, MSAA 2x, mirror High, Draw Distance Far): projected
-  **13-19 ms** at Quest 3 default eye buffer x0.7, rising to 20-27 ms at x1.0. **It does not hold 72 Hz.** `[inferred]`
+  **13-19 ms** at Quest 3 default eye buffer x0.7, rising to 20-27 ms at x1.0. **It does not hold 72 Hz.** `[inferred-static]`
 - **All three levers** (Draw Distance Original, plants off, mirror off): projected **7-10 ms** at x0.7, **9-12 ms** at
   x0.8 and 12-16 ms at x1.0. That holds 72 Hz at x0.7-x0.8 with the compositor allowance. 90 Hz is reachable only at
-  about x0.7. `[inferred]`
+  about x0.7. `[inferred-static]`
 - The CPU is not the limit at these settings. The CPU parts (nodes + render + setup) were 3.7-4.0 ms with all three
   levers and 5-6 ms on base. `[measured]`
 
@@ -26,7 +26,7 @@ their sizes. The smoke layer's log line gives the real 3D render size `[measured
 | r1, r3, r5, L1-L4 | 1920x1080 / 1600x900 / desktop at 150% | 2880x1620 | 4.67 |
 | L5-all3-100 | desktop 100% | 1920x1080 | 2.08 |
 | L5-all3-200 | desktop 200% | 3840x2160 (RenderScale.MaxPixels cap) | 8.29 |
-| w1 | 1280x720 window (shell.cfg `resolution`) | no smoke line; assumed 1280x720 | 0.92 `[inferred]` |
+| w1 | 1280x720 window (shell.cfg `resolution`) | no smoke line; assumed 1280x720 | 0.92 `[inferred-static]` |
 
 r2 vs r4, and r1 vs r3, agree within 0.05 ms on gpu.total, which confirms each pair ran at one size `[measured]`.
 Some runs started with the GPU already busy (`fp_run: gpu before` 38-85 % on r4, L2, L4, L5-200). Paired runs still
@@ -70,7 +70,7 @@ Per-pass slopes: opaque 1.83 (base) / 1.08 (all three) ms/Mpx, transparent about
 
 ## 4. (b) Projected VR GPU frame time, Quest 3, Godot multiview
 
-### Model `[inferred]`
+### Model `[inferred-static]`
 
 T = mirror + once-only + G x k + slope x P
 
@@ -92,7 +92,7 @@ Assumed, not tested:
 - The flat run's bilinear supersample downscale (a few tenths of a ms) is ignored.
 - The VR HUD/menu panel and Godot's XR blit are not in the model.
 
-### Projected GPU frame time (ms) `[inferred]`
+### Projected GPU frame time (ms) `[inferred-static]`
 
 | eye buffer | scale | Mpx (both eyes) | base | all three |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ These are medians. The p95 adds about 10 % with all three levers and about 50 % 
 
 ## 5. (c) Against 72 Hz and 90 Hz
 
-With an allowance of 1-2 ms for the compositor and Link (encode, the runtime's own GPU work) `[inferred]`, the game's
+With an allowance of 1-2 ms for the compositor and Link (encode, the runtime's own GPU work) `[inferred-static]`, the game's
 GPU time must fit in **11.9-12.9 ms at 72 Hz** and **9.1-10.1 ms at 90 Hz**.
 
 | config, eye buffer x scale | 72 Hz | 90 Hz |
@@ -118,7 +118,7 @@ GPU time must fit in **11.9-12.9 ms at 72 Hz** and **9.1-10.1 ms at 90 Hz**.
 | all three, default x1.0 (12.3-15.9) | borderline to no | no |
 | all three, panel x0.7 (9.8-13.0) | borderline | no |
 
-Meaning `[inferred]`:
+Meaning `[inferred-static]`:
 - On this GPU, 72 Hz needs the cheaper look: Draw Distance Original, plants off, and the mirror off or cheaper. It also
   needs an eye buffer near the Quest 3 default at 0.7-0.8.
 - Base settings would run below 72 Hz and lean on reprojection.

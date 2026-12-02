@@ -138,16 +138,16 @@ What it says:
   below, so Quest 3 stands for the headsets players will use), render scale per axis: with the three cuts about 7.6 ms at 0.7,
   9.2 ms at 0.8 and 13.1 ms at 1.0, before the extra geometry work Godot's multiview does for the second eye (guessed
   at 1-2 ms) and Link's own cost. So **72 Hz looks reachable at render scale 0.8 with the three cuts, 90 Hz at about
-  0.7**; with the base VR settings alone 0.8 lands near 16 ms, too slow. `[inferred]` until the first stereo frame.
+  0.7**; with the base VR settings alone 0.8 lands near 16 ms, too slow. `[inferred-static]` until the first stereo frame.
   A helper's fuller projection, with the multiview share as a range
   (`engine-research/2026-12-01-reader-vr-gpu-projection.md`): three cuts at 0.7 = 7.1-9.8 ms, at 0.8 = 8.6-11.6
   ms, at 1.0 = 12.3-15.9 ms; base settings fail 72 Hz at every scale. Against 11.9-12.9 ms left at 72 Hz once Link
-  takes its 1-2 ms. `[inferred]`
+  takes its 1-2 ms. `[inferred-static]`
 - **By eye**, the three cuts left the cockpit and the road ahead looking the same in the canyon of t01 (screenshot);
   how the 600 m view reads in open country is for the headset. `[measured 2026-12-01]` for that one view.
 - **Not settled:** with VSync off the frame still sat on exactly 16.67 ms whenever both sides were well under it.
   The game turns VSync off and sets no cap (read in FrameLimiter.cs), so it comes from outside: the NVIDIA driver,
-  Godot falling back to VSync, or the Windows compositor with the borderless window. `[inferred]` It does not change
+  Godot falling back to VSync, or the Windows compositor with the borderless window. `[inferred-static]` It does not change
   the verdict (the profiler times both sides before the wait), but the first VR build must check it reaches 72/90 Hz.
 
 How the runs were made: `staging/interstate-76/fp_run.sh` (one profiled run on Windows; I26's own
