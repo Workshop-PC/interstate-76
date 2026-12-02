@@ -340,10 +340,16 @@ Simulator, Quest 3 profile, eye buffer still 1280x1400 (it is fixed at session s
 - **Frame rate:** about 57 to 60 a second (16.7 ms; simulator title 59.9 fps). `[measured 2026-12-02]` simulator only;
   this says nothing about a headset.
 - **BeG0nE Camera Jitter:** JITTER on 4 of 34 turning seconds, recording quality good, about 49 pictures, pose reads and
-  camera writes a second. Lead: the camera held still for a frame although written and the pose was fresh. Simulator
-  run, so not judged as a headset result; I26's sim ticks at 20 Hz and the XR origin rides on the car, so the reader is
-  tracing that path. `[measured 2026-12-02]` (the report's figures). Its recording note "broke at 56 s: game closed" does
-  not match the ~120 s run (a tool question, not the game's).
+  camera writes a second, lag 0 [measured 2026-12-02] (the report's figures). **Not a game fault:** nothing in I26 sits
+  between the head pose and the camera the recorder reads (Godot sets XRCamera3D from the tracker every frame before any
+  script; the 20 Hz tick and its alpha move only the XR origin, through the car) `[inferred-static]`, and in each JITTER
+  second the camera held exactly as often as the pose repeated (0.98/0.98, 0.98/0.98, 0.69/0.68, 0.34/0.36)
+  [measured 2026-12-02]. So the pose itself stepped: second 24 is our recentre mark, the others most likely the set-angle
+  head moves of this run `[hypothesis]`. The report's cause line "held although the pose was fresh" comes from the
+  checker taking the pose-repeat median over all turning seconds (a Lanes checker issue). For a real verdict, turn with
+  the simulator's smooth pose sweep, not set angles. Side finding: the eyes are drawn from the origin and a view located
+  later in pre_render, not from the camera node, so the recorder's camera is a stand-in `[inferred-static]`. Detail:
+  `engine-research/2026-12-02-reader-jitter-path.md`. The report's "broke at 56 s" note does not match the ~120 s run.
 - **Object picking is off in stereo:** Godot switches viewport object picking off while rendering for XR (Gold Digger
   found the warning in the log). Pressable cockpit buttons (section 6) cannot rely on mouse-style picking; use a ray
   from the hand or head instead. `[measured 2026-12-02]` from the log line.
