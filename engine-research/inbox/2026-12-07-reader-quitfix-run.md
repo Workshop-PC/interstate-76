@@ -97,3 +97,31 @@ The game prints no per-line time. Times come from 10 s polls, file mtimes and th
 (2) Preview close: passes as a clean quit. STOPPING is handled, then EXITING quits in about 1 s with exit 0.
 The 30-a-second hold line printed, but its FPS effect was not measurable in this run.
 (3) Yes: the simulator sends EXITING (`vr: instance exiting with no quit asked`).
+
+## Addendum: the run-1 fps-log gap (about 12:53:05 to the quit at about 12:53:35)
+
+Answer: (b). Frames ran, but SimDriver._Process stopped being called, almost certainly because the SceneTree was paused.
+(a) and (c) do not fit.
+- [measured] godot.log was 5503 bytes at its 12:53:01.09 mtime, which is exactly its first 64 lines. fps-log lines 65 and 66
+  came later, before the 12:53:17 poll. So the last fps-log line was written at about 12:53:03-05, at least 10 s after the 12:52:53 screenshot.
+- (c) ruled out [measured + code]: frames and fps-log went on after the screenshot. The bridge's screenshot is a one-off wait
+  for one drawn frame (mcp_bridge.gd:493-560, force_draw), and nothing in it holds the loop.
+- (a) ruled out:
+  - [measured, Tester] WM_NULL answered in 10 ms or less, and the game held GPU 55-59 %.
+  - [code] The bridge serves get_ui_elements only from its own `_process` (mcp_bridge.gd:295-322, 474), so its answer at about 12:53:2x needs a running main loop.
+  - [code] The "60 fps" label is FpsOverlay (Ui/FrameStats.cs:51-99), which is ProcessMode Always and measures real time every 0.5 s, so it reads true frames even with the tree paused.
+  - [measured] The Collector's IsHungAppWindow "stopped answering" from 12:52:38 covers 30 s in which fps-log was still printing, so that flag is a false alarm.
+- (b), but not buffering and not a condition inside LogFrames:
+  - [code] godot.log is written by LogFile.ForcedLogger with `AutoFlush = true` (Boot/LogFile.cs:47).
+  - [measured] No backlog of fps lines came out at the exit.
+  - [code] `LogFrames` is the first call in `SimDriver._Process` (Sim/SimDriver.cs:462-464). It depends only on 2 s of summed delta: no alpha, focus or window condition.
+  - [inferred] So `_Process` was not called. SimDriver has the default (inherited, pausable) process mode under Main.
+  - [measured, Collector] CPU fell from about 60 % to about 40 % around t=85 (about 12:53:10) while the GPU held. That fits the sim stopping while drawing went on.
+- What pauses the tree with no log line [code, Boot/Main.cs and Boot/MainDev.cs]:
+  - OpenMenu (line 581): Esc, or the end menu for a failed mission at line 3500. A t01 failure while nobody drives is plausible.
+  - TogglePause (2965): the Pause key.
+  - OpenPicture (645): the map or notepad.
+  - OpenDevPanel (MainDev.cs:35): F2 or `.
+  - Which one it was is not settled by the code. The get_ui_elements answer would tell: CanvasLayer "EscapeMenu" (layer 50), "MissionPicture" (40) or "DevPanel" (45) under Main.
+- What a run would need to log: one line at every `GetTree().Paused` change, saying who changed it and why (end menu with the script
+  result, Esc menu, Pause key, picture, dev panel). Optionally an Always-mode fps line that also prints `GetTree().Paused`.
