@@ -356,3 +356,35 @@ Simulator, Quest 3 profile, eye buffer still 1280x1400 (it is fixed at session s
 - **Boot splash error** (`No loader found for resource: res://Assets/boot_splash.png`) is a fresh-clone step, not a
   bug: run `godot --headless --path game --import` once after cloning (upstream DEVELOPMENT.md); the error is gone
   after it. `[measured 2026-12-02]`. The `.import` file stays git-ignored, as upstream has it.
+
+## 15. Tilt steering and the trigger pedals as built (2026-12-07, `/pd`, nothing run)
+
+VR Workshop, 2026-12-07, pointing at ALXGtech's FrameGyroSteer (FGS, a Steam Frame tool that turns controller tilt into
+stick input for any game): "FGS can be fine tuned to really make driving feel great in games. if you can make it work
+without breaking any licences, please do it". Board row I26-010.
+
+- **Licences.** FGS's own licence forbids charging for it; I26 is GPL-3.0, which forbids added restrictions, so FGS code
+  cannot go into I26. Built fresh instead: the idea and the kinds of tuning follow FGS's README; its source was not read
+  (only a list of its function names was seen while checking what it is). A separate port of FGS itself for Windows would
+  be allowed by its licence (free ports to other devices), as its own program; not done.
+- **Where:** `game/Scripts/Vr/TiltSteer.cs` (hands, grip, triggers, the tuning file, logging) and `TiltSteerMath.cs`
+  (Godot-free arithmetic, 18 tests in `tests/I76.Game.Tests/TiltSteerMathTests.cs`). Two added lines in `SimDriver.cs`,
+  one after each analog branch (`DrivingKeys`, `Sample`), before Auto Reverse. It sits beside section 5's 3D wheel, which
+  is not built: both feed the same analog steer.
+- **Which step runs last:** `TiltSteer.Apply` is called while SimDriver builds the tick's input inside its `_Process`, so it
+  reads this frame's hand poses; one read per frame serves Sample and Modern Physics' LiveDriving alike. After it only
+  Auto Reverse (throttle sign) and Keyboard Steering Assist (keys only) touch the input. `[inferred-static]`
+- **The roll:** about the grip pose's forward axis (−Z), from the up vector at the grab (`center = grab`) or from the car's
+  up square to the controller (`center = level`, plus `center_offset`). Pitching or turning the hand does not steer
+  (tested). + is left, the engine's sign. Both hands steering: the mean.
+- **The curve:** deadzone (degrees), then range for full lock, then `x^curve` (linear 1, relaxed 1.75, aggressive 0.6:
+  this port's own numbers), then anti-deadzone. Optional smoothing (time constant in ms).
+- **Pedals:** right trigger throttle, left trigger brake, each with a deadzone and curve; `[pedals] on = false` keeps the
+  keys' or pad's throttle.
+- **Engage:** grip held (0.6 takes the wheel, 0.4 lets go), or toggle, or always. A steer key held wins.
+- **Tuning while driving:** `%APPDATA%\I26\tilt.cfg`, written with defaults and comments on first use, re-read within a
+  second of a change; each load is logged in full, a bad line named and its default kept. `I76_TILT_LOG=1` logs each
+  hand's roll and the steer every 2 s.
+- **Open:** whether the OpenXR Simulator gives the controllers tracking and grip/trigger values (its MCP has no controller
+  pose tool); the feel needs the Quest 3 `[hypothesis]` that the grip pose's −Z is the fist's axis on Touch controllers as
+  the OpenXR spec describes.
