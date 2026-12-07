@@ -357,7 +357,7 @@ Simulator, Quest 3 profile, eye buffer still 1280x1400 (it is fixed at session s
   bug: run `godot --headless --path game --import` once after cloning (upstream DEVELOPMENT.md); the error is gone
   after it. `[measured 2026-12-02]`. The `.import` file stays git-ignored, as upstream has it.
 
-## 15. Tilt steering and the trigger pedals as built (2026-12-07, `/pd`, nothing run)
+## 15. Tilt steering and the trigger pedals as built (2026-12-07, `/pd`; run on the simulator by `/lm` the same day)
 
 VR Workshop, 2026-12-07, pointing at ALXGtech's FrameGyroSteer (FGS, a Steam Frame tool that turns controller tilt into
 stick input for any game): "FGS can be fine tuned to really make driving feel great in games. if you can make it work
@@ -385,6 +385,17 @@ without breaking any licences, please do it". Board row I26-010.
 - **Tuning while driving:** `%APPDATA%\I26\tilt.cfg`, written with defaults and comments on first use, re-read within a
   second of a change; each load is logged in full, a bad line named and its default kept. `I76_TILT_LOG=1` logs each
   hand's roll and the steer every 2 s.
-- **Open:** whether the OpenXR Simulator gives the controllers tracking and grip/trigger values (its MCP has no controller
-  pose tool); the feel needs the Quest 3 `[hypothesis]` that the grip pose's −Z is the fist's axis on Touch controllers as
-  the OpenXR spec describes.
+- **Run on the simulator with VR Bench's robot hands (2026-12-07, `/lm`, I26-VR c64906a, runs 3 and 4):** the open
+  question above is answered: the controllers are tracked and the grip and triggers arrive, as long as VR Bench is
+  switched on for the run (`vrbench start` before the launch). The robot held the right grip and rolled the controller
+  30 degrees each way: the steer sent was +0.318 and -0.318, exactly the curve's value for 30 of 90 degrees, and the car's
+  own steer equalled what was sent at every step; level gave 0. Right trigger +1 throttle, left trigger -1 brake. On open
+  road: straight on throttle 11 -> 22 m/s; roll -30 under throttle turned right; roll +30 turned left (yaw +0.4..+0.7)
+  while speeding up 12 -> 24 m/s; the left trigger braked 29 -> 0 m/s in 2.4 s. `[measured]` from the per-tick input log
+  (`I76_INPUT_LOG`). The script that drives the robot: `staging/interstate-76/tilt_drive.py` (`--move` for the driving part).
+- **Two ticks of steer that were not tilt:** at 12.9 s in both runs, +0.138 then +0.049, with no key and no roll. They are
+  Keyboard Steering Assist's countersteer as the mission's opening roll ends `[inferred-static]` (the reader, from the code
+  and the log); they do not fight the tilt.
+- **Still open:** the feel on the Quest 3 (board row I26-010 [VR USER]): which curve and range feel right, and whether the
+  roll's sign is right on real Touch controllers `[hypothesis]` that the grip pose's -Z is the fist's axis, as the OpenXR
+  spec describes and the simulator agreed.
