@@ -208,7 +208,7 @@ From the code and `docs/dev-hooks.md` / `docs/hidden-content.md`; `[reported]` b
 | a. `Vr.cs`, `--xr-mode on`, `xr/shaders/enabled`, frame limiter off | no, but after 0b (ROADMAP: no VR code before the frame-rate check) | a build that starts OpenXR. **Written 2026-12-01** (section 11) |
 | b. XR origin + camera in `CarNode`, `Head()` skip, recentre | no to write; yes to see | seated in the cockpit in the Simulator. **Written 2026-12-01**; seeing it is the next `/lm` |
 | c. JitterLog.cs + GhostHand.cs (C# ports) | no, and not held by 0b (tools, not VR code): write, and test the file against `jitter_log_check.py` with a unit test | recorders from the first headset build. **Written and tested 2026-12-01**; the jitter recorder wired (section 13) |
-| d. Panel + `CanvasLayer` hook + pointer | write now; **test first** in the Simulator (section 4's hypothesis) | menus usable in VR |
+| d. Panel + `CanvasLayer` hook + pointer | write now; **test first** in the Simulator (section 4's hypothesis) | menus usable in VR. **Written 2026-12-07** (section 16; not section 4's custom viewport: the picture is mirrored, the input stays in the root) |
 | e. Theatre for the other views | write now | no forced camera moves in the headset |
 | f. Wheel, triggers, buttons | write now | stage 3 |
 | g. Touch areas | write now | stage 4 |
@@ -399,3 +399,102 @@ without breaking any licences, please do it". Board row I26-010.
 - **Still open:** the feel on the Quest 3 (board row I26-010 [VR USER]): which curve and range feel right, and whether the
   roll's sign is right on real Touch controllers `[hypothesis]` that the grip pose's -Z is the fist's axis, as the OpenXR
   spec describes and the simulator agreed.
+
+## 16. Ghost Hand on tilt steering, and the menus on a panel, as built (2026-12-07, `/pd`, nothing run)
+
+I26-VR 8bc968f (I26-011), 9ce9bc1 (I26-004), 5c16499 (the pause log), master e94fa11. Game tests 507 passed, 51 skipped,
+0 failed `[compile-verified 2026-12-07]`. Built in a git worktree while the Tester's `/lm` ran the main tree; merged after its
+board entry (board 2cae0ce).
+
+### Ghost Hand (board row I26-011)
+
+Lanes PROTOCOL section 20: a mod with a hand gesture has Ghost Hand. Tilt steering's gesture is the grip that takes the wheel.
+`game/Scripts/Vr/WheelGhost.cs` (pure .NET) is fed each frame from `VrRecorders._Process`, the last node to process, and
+Ghost Hand opens and closes with the jitter log's session (`vr: Ghost Hand log <path>` in the game's log).
+
+| Line | What it holds |
+| --- | --- |
+| `R L/R` | each controller's **knuckle point**, 10 cm up its grip axis (+Y), in the XR origin's frame, with its tracked flag. A roll about the fist does not move the controller's own place, so a point off its axis is what shows the roll |
+| `G L/R` | the same point on the hand the game drives: while the hand holds a live wheel, rolled to the angle the wheel was turned to (the steer last sent, read back through the curve, `TiltSteerMath.WheelRoll`); else the controller's own point |
+| `V` | `steer`, `wheel_deg`, `pedal`, `roll_L`/`roll_R` while held, `grab_wheel_L`/`_R` = the grip's travel (the checker's "mod max") |
+| `B` | `grip_L`, `grip_R` as tilt steering counts them (0.6 on, 0.4 off) |
+| `E grab_wheel_L/_R` | `start` at a 0.3 squeeze (a resting finger is not a reach; after letting go, only once the grip eased below it), `done` when tilt steering takes the wheel, `cancel` when the squeeze ends first or there is no car to drive, `fail` when the controller is lost while reaching |
+
+**Which step runs last:** tilt steering reads the hands at each sim tick (`SimDriver.Sample`, 20 Hz; per frame in
+LiveDriving), Ghost Hand every frame after it. So the hand's hold and the wheel's angle are as the last tick left them
+(a pause makes no false grab), and each hand's roll is taken NOW, against tilt steering's own centre (`TiltSteer.HandNow`).
+`TiltSteer` only exposes its state; how it steers did not change. The wheel is "live" while SimDriver asked for the input
+in the last 250 ms.
+
+**What the gap means:** smoothing (`smooth_ms`) reads as lag; the wait for the next tick as a small wander (a held, then
+stepped wheel lines up with the hand at every shift, so the checker cannot call it lag); the deadzone; a hand rolled past
+full lock (the wheel stops, the hand goes on); two hands that disagree (each against their mean).
+
+`[verified-numerically 2026-12-07]` `tests/I76.Game.Tests/WheelGhostTests.cs`, five made-up driving sessions written
+through WheelGhost and GhostHand and judged by `ghost_hand_check.py` itself (six grabs of the right hand, 30 degree rolls
+at 0.8 Hz, tilt steering's own rules through TiltSteerMath):
+
+| Session | The checker's verdict |
+| --- | --- |
+| clean | 6 of 6 finished, lag 0, no jumps, no tracking lost, quality good |
+| `smooth_ms = 80` | the right hand trails by 6 frames (66.5 ms) |
+| read at a 20 Hz tick | 6 of 6, no lag; the gap wanders 0.65 cm (95%), under the checker's 3 cm |
+| range 30, hand rolled 75 | the right hand wanders up to 5.1 cm |
+| controller lost while reaching | 6 of 9 finished, 3 fails, tracking lost 3 times, not stacked |
+
+**A Lanes checker quirk found on the way** (Lanes 0.131.0, `ghost_hand_check.py` `attempts()`): a tracking loss's time is
+rounded to 3 decimals before it is tested against the attempt, so a `fail` written on the very frame the controller is
+lost can fall 0.1 ms past the attempt's end and read "not judged" instead of "a controller lost tracking"
+`[verified-numerically]` (the lost session above). Fix in the plugin: compare unrounded times. Tool idea, not done here.
+
+**Next:** the [FLAT] row: an OpenXR Simulator run with VR Bench's hands (`tilt_drive.py`), then
+`begone.py report ghost-hand latest`. Expect a `.ghl` with `runtime=OpenXRSimulator`, `grab_wheel_R` attempts done, and
+no "same point" or "different spaces" suspicion.
+
+### The menus and the HUD on a panel (board row I26-004)
+
+Section 4's plan (each `CanvasLayer`'s `CustomViewport` set to the panel) is NOT what was built: the Esc menu hit-tests in
+its own `_Input` from the root viewport (section 12), and moving it would move its input. Instead the menus stay where they
+are and only their **picture** is moved (`game/Scripts/Vr/VrPanel.cs`, added under the root by `Vr.Start`):
+
+- **The picture.** A `SubViewport` the size of the root's visible rect (the window: the project has no stretch mode, so a
+  menu's coordinates are window pixels) shares the root's `World2D` (the plain canvas items) and has every root
+  `CanvasLayer`'s canvas attached as well (`RenderingServer.ViewportAttachCanvas`), at the layer's stacking and final
+  transform, kept each frame; layers added later are caught by `SceneTree.NodeAdded` and let go at `NodeRemoved`. Layers
+  of another viewport (the mirror) are left alone. Transparent, no 3D, no input of its own.
+- **The quad**, under the XR origin (it goes with a reloaded car and is rebuilt): when the game pauses (the Esc menu, the
+  mission-end menu, the map), 1.1 m ahead of the head at its yaw, 10 cm below the eye, 1.4 m wide, facing it, and it stays
+  put while the menu is up. While driving it is the HUD, 0.8 m wide, low under the windscreen tilted 30 degrees toward the
+  eye; `I76_VR_HUD=0` hides it. Unshaded, drawn over the cockpit (no depth test).
+- **The pointer**, only while paused (the triggers are the pedals when driving): each controller's **aim** pose (OpenXR's
+  pointing pose, from the tracker: the hands' nodes are grip poses) is a ray; where it meets the quad becomes window pixels
+  (`PanelRay.cs`, pure), sent as the OS would send the mouse, `Input.ParseInputEvent` with `Position` and `GlobalPosition`
+  (as Main already does for keys). The trigger clicks (0.6 on, 0.4 off); the hand that pulls at the panel holds the pointer,
+  and it passes to the other when its ray leaves; a trigger already held as the menu opens (the throttle) must be let go
+  first; a button is never left down (a release off the panel or a closing menu lets go where the pointer was). A thin ray
+  and a yellow dot show where it points. Each click is logged: `vr: panel click down at (x, y) of WxH`.
+- **Opening the menu without a keyboard:** a short press of either controller's menu button is Esc (as the keyboard sends
+  it; a long press still recentres, VrSession).
+
+`[verified-numerically 2026-12-07]` `tests/I76.Game.Tests/PanelRayTests.cs` (11): a ray to the centre is the window's
+middle, the top left is pixel (0, 0) and up is up, a slanted ray lands where it crosses, rays away, from behind or beside
+miss, the clicks and their gap, the pointer changing hands, no button left down, a held trigger not clicking.
+
+`[inferred-static]`, for the first run to settle: (1) that a canvas attached to a second viewport is drawn by both (the
+RenderingServer keeps a set of viewports per canvas, from memory of the engine source, not read this session); (2) that
+the root's visible rect in VR is still the window's size (it is what the menus lay out against either way, so the mirror
+and the clicks agree with them by construction); (3) that `Input.ParseInputEvent` mouse events reach the root's `_Input`
+like the OS's (the window may need no focus: to check); (4) whether the HUD under the windscreen covers the dash's own
+instruments too much (VR Workshop's eyes).
+
+**Next:** the [FLAT] row: on the simulator, `vr: menu panel ready` in the log; Esc (or the menu button) during t01: the
+Esc menu on a panel in both eyes; point VR Bench's right hand at a row and pull the trigger: `vr: panel click down at ...`
+and the row acts (for example Audio Control opens). Failure reading: no picture = (1); a picture but clicks miss by a
+fixed offset or scale = (2); no reaction at all with the click logged = (3).
+
+### The pause log (I26-009)
+
+The 2026-12-07 run printed "none of the known holders is open" as the game ran again at frame 0 to 1: the watch sees a
+lifted pause a frame late, when its holder has closed. The running-again line now names what held the pause when it began
+(`when it paused: ...; now: ...`), and the loading card's fade-out is a holder of its own name.
+
